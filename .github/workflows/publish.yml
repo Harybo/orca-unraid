@@ -1,0 +1,106 @@
+name: Orca stable
+
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Reconstruire même si la version est déjà publiée
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - smoke-test.sh
+      - .github/workflows/publish.yml
+
+concurrency:
+  group: publish-stable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Identifier le paquet Linux amd64 de la dernière version stable
+        id: upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(gh api repos/stablyai/orca/releases/latest)
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<<"$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${tag#v}
+          file="orca-ide_${version}_amd64.deb"
+          digest=$(jq -er --arg name "$file" '.assets[] | select(.name == $name and .state == "uploaded") | .digest' <<<"$release")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Orca $version — $digest"
+          echo "sha=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Connexion à GHCR pour ce job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Comparer les deux étiquettes publiées
+        id: check
+        shell: bash
+        env:
+          FORCE: ${{ inputs.rebuild || github.event_name == 'push' }}
+        run: |
+          set -euo pipefail
+          if [[ "$FORCE" != true ]] &&
+             docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/version.json" &&
+             docker buildx imagetools inspect --raw "$IMAGE:latest" > "$RUNNER_TEMP/latest.json" &&
+             [[ -s "$RUNNER_TEMP/version.json" ]] &&
+             cmp -s "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/latest.json"; then
+            echo "Orca $VERSION est déjà disponible sur les deux étiquettes." >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.check.outputs.build == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Construire et tester sans données utilisateur
+        if: steps.check.outputs.build == 'true'
+        env:
+          SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            --build-arg ORCA_VERSION="$VERSION" --build-arg ORCA_SHA256="$SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:$VERSION" - < Dockerfile
+          bash smoke-test.sh "$IMAGE:$VERSION" "$VERSION"
+
+      - name: Publier la version testée puis latest
+        if: steps.check.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE:$VERSION"
+          test "$(gh api repos/stablyai/orca/releases/latest --jq .tag_name)" = "v$VERSION"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/version.json"
+          docker buildx imagetools inspect --raw "$IMAGE:latest" > "$RUNNER_TEMP/latest.json"
+          cmp "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/latest.json"
+          echo "Orca est disponible sous `$IMAGE:$VERSION` et `$IMAGE:latest`." >> "$GITHUB_STEP_SUMMARY"
