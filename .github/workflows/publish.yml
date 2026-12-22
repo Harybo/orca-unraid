@@ -14,7 +14,6 @@ on:
     paths:
       - Dockerfile
       - smoke-test.sh
-      - .github/workflows/publish.yml
 
 concurrency:
   group: publish-stable
@@ -29,6 +28,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.upstream.outputs.version }}
+      sha: ${{ steps.upstream.outputs.sha }}
+      digest: ${{ steps.manifest.outputs.digest }}
+      record: ${{ steps.manifest.outputs.record }}
     steps:
       - name: Identifier le paquet Linux amd64 de la dernière version stable
         id: upstream
@@ -45,6 +49,7 @@ jobs:
           digest=$(jq -er --arg name "$file" '.assets[] | select(.name == $name and .state == "uploaded") | .digest' <<<"$release")
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Orca $version — $digest"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=${digest#sha256:}" >> "$GITHUB_OUTPUT"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -104,3 +109,45 @@ jobs:
           docker buildx imagetools inspect --raw "$IMAGE:latest" > "$RUNNER_TEMP/latest.json"
           cmp "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/latest.json"
           echo "Orca est disponible sous `$IMAGE:$VERSION` et `$IMAGE:latest`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Vérifier l’empreinte publique et le suivi de version
+        id: manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" | awk '$1 == "Digest:" {print $2}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/contents/release.json" --jq .content 2>/dev/null | base64 -d || true)
+          if [[ -z "$current" ]] || ! jq -e --arg d "$digest" --arg v "$VERSION" '.digest == $d and .version == $v' <<<"$current" >/dev/null; then
+            echo "record=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  record:
+    needs: publish
+    if: needs.publish.outputs.record == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Enregistrer la version et les empreintes vérifiées
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          SHA: ${{ needs.publish.outputs.sha }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA" =~ ^[a-f0-9]{64}$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg version "$VERSION" --arg digest "$DIGEST" --arg deb "$SHA" \
+            --arg image "ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION" \
+            '{version:$version,image:$image,digest:$digest,deb_sha256:$deb}' > release.json
+          git add -- release.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Orca $VERSION — image publiée sur GHCR" -- release.json
+            git push origin HEAD:main
+          fi
