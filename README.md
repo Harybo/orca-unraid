@@ -23,6 +23,12 @@ En cas d’échec, consulter l’onglet **Actions** du dépôt. Pour relancer un
 
 Conserver les autres volumes et variables du modèle existant. Le registre privé nécessite une connexion Docker à GHCR disposant de `read:packages`. Aucun secret personnel, accès SSH au NAS ou fichier de configuration Unraid n’est nécessaire au workflow. Il publie avec le jeton éphémère de GitHub Actions.
 
+## Transfert privé sans connexion GHCR sur le NAS
+
+Le workflow manuel **Export privé pour Docker** récupère l’image `latest` déjà publiée et l’enregistre avec ses deux étiquettes. Il crée une archive privée `orca-docker` disponible pendant une journée. Elle contient uniquement l’image, son identifiant et son empreinte. Les données du NAS restent sur le NAS.
+
+Après téléchargement et extraction, vérifier l’archive avec `sha256sum -c SHA256SUMS`, puis l’importer avec `docker load -i orca.tar.gz`. Comparer `docker image inspect -f '{{.Id}}' ghcr.io/harybo/orca-unraid:latest` à `image.id`. L’import seul laisse le conteneur actif en place. Il faut ensuite le recréer à partir de l’image importée en conservant ses paramètres, après sauvegarde. Sans accès GHCR sur le NAS, utiliser cette méthode à chaque mise à jour.
+
 ## Maintenance
 
 La base Unraid est fixée par son empreinte dans le Dockerfile. La mise à jour automatique couvre le paquet Orca. Pour renouveler Ubuntu, les outils et le lanceur, réviser aussi la version et l’empreinte de la base après vérification. Les modifications du Dockerfile, du test ou du workflow sur `main` relancent la construction.
