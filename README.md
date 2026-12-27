@@ -8,7 +8,7 @@ docker pull ghcr.io/harybo/orca-unraid:latest
 
 ## Mises à jour
 
-[Toutes les 30 minutes](https://github.com/Harybo/orca-unraid/actions/workflows/publish.yml), GitHub Actions consulte la dernière version stable. Le workflow vérifie le SHA-256 du paquet Debian, son nom, sa version et son architecture. Il lance le serveur dans un conteneur temporaire et vérifie l’interface web, la version du serveur, les droits du compte et le trousseau Electron. Après ces tests, il publie une étiquette de version et `latest` sur [GHCR](https://github.com/users/Harybo/packages/container/package/orca-unraid).
+[Toutes les heures](https://github.com/Harybo/orca-unraid/actions/workflows/publish.yml), GitHub Actions consulte la dernière version stable. Le workflow vérifie le SHA-256 du paquet Debian, son nom, sa version et son architecture. Il lance le serveur dans un conteneur temporaire et vérifie l’interface web, la version du serveur, les droits du compte et le trousseau Electron. Après ces tests, il publie une étiquette de version et `latest` sur [GHCR](https://github.com/users/Harybo/packages/container/package/orca-unraid).
 
 Le fichier [release.json](release.json) indique la version publiée et les empreintes de l’image et du paquet officiel. Son historique garde la trace des mises à jour. Si plusieurs versions sortent entre deux vérifications, seule la plus récente est retenue.
 
