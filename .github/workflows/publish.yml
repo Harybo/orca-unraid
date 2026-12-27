@@ -2,7 +2,7 @@ name: Orca stable
 
 on:
   schedule:
-    - cron: '37 * * * *'
+    - cron: '43 * * * *'
   workflow_dispatch:
     inputs:
       rebuild:
