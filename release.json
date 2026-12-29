@@ -1,6 +1,6 @@
 {
-  "version": "1.4.325",
-  "image": "ghcr.io/harybo/orca-unraid:1.4.325",
-  "digest": "sha256:ff31918ff32bed985ebba054d0d8998775cbb41e0ce5517c9dbbad6af630aad9",
-  "deb_sha256": "510659c8d350d6bfbfd0c175f6c8242c1749ad255bef8169e7e60f7f263dc9c3"
+  "version": "1.4.326",
+  "image": "ghcr.io/harybo/orca-unraid:1.4.326",
+  "digest": "sha256:27c4f7e15e128dfc3964b527c8cf188418ed64d7e2d59071bb392e2f525f4e10",
+  "deb_sha256": "d6cbbfd9d2450255ed8390331945f597a504662572e049b277b6c03d08b52efa"
 }
